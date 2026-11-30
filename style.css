@@ -195,25 +195,63 @@ body.is-detail-open { overflow: hidden; }
 
 /* ---------- スマホ：縦一列 ---------- */
 @media (max-width: 767px) {
-  body { font-size: 9px; }
+  :root {
+    --m-card: 42vw;  /* 通常のカード */
+    --m-scale: 1.3;  /* 真ん中に来たときの倍率（main.js の SCALE と合わせる） */
+    --m-gap: 10vw;   /* 大きくなっても上下のカードと重ならない間隔 */
+    --m-side: 20px;  /* 左右の余白 */
+  }
 
+  body { font-size: 9px; overflow: hidden; }
+
+  main { position: fixed; inset: 0; }
+
+  /* 縦一列。1枚ずつ画面の真ん中で止まる */
   .works {
+    position: absolute;
+    inset: 0;
     display: flex;
     flex-direction: column;
-    gap: 18px;
-    padding: 20px 20px 60px;
+    gap: var(--m-gap);
+    padding: 0 var(--m-side);
+    overflow-x: hidden;
+    overflow-y: auto;
+    scroll-snap-type: y mandatory;
+    scrollbar-width: none;
+    overscroll-behavior: contain;
   }
+  .works::-webkit-scrollbar { display: none; }
 
   .item {
-    display: grid;
-    grid-template-columns: min(192px, 50vw) 1fr;
-    column-gap: 10px;
-    align-items: center;
+    position: relative;
+    flex: none;
+    width: var(--m-card);
+    scroll-snap-align: center;
+    scroll-snap-stop: always;
   }
 
-  .item[aria-hidden="true"] { display: none; }
+  /* 左端を軸に大きくする（右と上下に広がる） */
+  .card {
+    display: block;
+    aspect-ratio: 1;
+    transform: scale(var(--s, 1));
+    transform-origin: left center;
+    will-change: transform;
+    outline: none;
+  }
 
-  .card { aspect-ratio: 1; order: -1; }
+  /* 文字は大きくなったカードの右。真ん中の1枚だけ出す */
+  .info {
+    position: absolute;
+    top: 50%;
+    left: calc(var(--m-card) * var(--m-scale) + 12px);
+    width: calc(100vw - var(--m-side) * 2 - var(--m-card) * var(--m-scale) - 12px);
+    transform: translateY(-50%);
+    opacity: 0;
+    transition: opacity .25s ease;
+    pointer-events: none;
+  }
+  .item.is-center .info { opacity: 1; }
 
   .contact { right: 13px; bottom: 11px; }
 

@@ -30,22 +30,63 @@
   const n = works.length;
   const isPC = () => matchMedia("(min-width: 768px)").matches;
 
-  /* ---------- 横スクロール（PC） ---------- */
+  /* ---------- 端のない列（PCは横、スマホは縦） ---------- */
 
-  // 1セット分の幅（真ん中のセットの先頭から最後のセットの先頭まで）
-  const setWidth = () => items[n * 2].offsetLeft - items[n].offsetLeft;
+  // PCは横方向、スマホは縦方向に読みかえる
+  const pos = (it) => (isPC() ? it.offsetLeft : it.offsetTop);
+  const len = (it) => (isPC() ? it.offsetWidth : it.offsetHeight);
+  const view = () => (isPC() ? list.clientWidth : list.clientHeight);
+  const getScroll = () => (isPC() ? list.scrollLeft : list.scrollTop);
+  const setScroll = (v) => { if (isPC()) list.scrollLeft = v; else list.scrollTop = v; };
+
+  // 1セット分の長さ（真ん中のセットの先頭から最後のセットの先頭まで）
+  const setWidth = () => pos(items[n * 2]) - pos(items[n]);
 
   const recenter = () => {
-    if (!isPC() || !n) return;
+    if (!n) return;
     const w = setWidth();
-    if (list.scrollLeft < w * 0.5) list.scrollLeft += w;
-    else if (list.scrollLeft > w * 1.5) list.scrollLeft -= w;
+    const s = getScroll();
+    if (s < w * 0.5) setScroll(s + w);
+    else if (s > w * 1.5) setScroll(s - w);
   };
 
+  // その項目を画面の真ん中に置くときのスクロール位置
+  const centerOf = (it) => pos(it) + len(it) / 2 - view() / 2;
+
   const start = () => {
-    if (!isPC() || !n) return;
-    // 真ん中のセットの先頭カードが、少し左寄りに来る位置から始める
-    list.scrollLeft = items[n].offsetLeft - window.innerWidth * 0.27;
+    if (!n) return;
+    // PC：真ん中のセットの先頭カードが、少し左寄りに来る位置から始める
+    // スマホ：真ん中のセットの先頭カードを画面の中央に置く
+    setScroll(isPC() ? items[n].offsetLeft - window.innerWidth * 0.27 : centerOf(items[n]));
+  };
+
+  /* ---------- スマホ：真ん中に近いカードほど大きく、真ん中の1枚だけ文字を出す ---------- */
+
+  const SCALE = 1.3; // 真ん中に来たときの倍率（style.css の --m-scale と合わせる）
+  let centerItem = null;
+  const updateScale = () => {
+    if (isPC() || !n) return;
+    const mid = list.scrollTop + list.clientHeight / 2;
+    const step = items[n + 1].offsetTop - items[n].offsetTop;
+    let best = null, bestD = Infinity;
+    items.forEach((it) => {
+      const d = Math.abs(it.offsetTop + it.offsetHeight / 2 - mid);
+      if (d < bestD) { bestD = d; best = it; }
+      const t = Math.max(0, 1 - d / step); // 真ん中で1、1枚分ずれると0
+      it.style.setProperty("--s", 1 + (SCALE - 1) * t);
+    });
+    if (best !== centerItem) {
+      centerItem?.classList.remove("is-center");
+      best.classList.add("is-center");
+      centerItem = best;
+    }
+  };
+  let raf = 0;
+  const queueScale = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; updateScale(); }); };
+
+  const clearMobile = () => {
+    items.forEach((it) => { it.style.removeProperty("--s"); it.classList.remove("is-center"); });
+    centerItem = null;
   };
 
   // 縦ホイールを横スクロールに
@@ -71,9 +112,17 @@
   // スクロール後は、カーソルの下にあるカードを大きくし直す
   let mouse = null;
   addEventListener("mousemove", (e) => { mouse = [e.clientX, e.clientY]; });
+  let settle = 0;
   list.addEventListener("scroll", () => {
+    if (!isPC()) {
+      queueScale();
+      // スマホは指を離して止まってから端の巻き戻しをする（途中でやると慣性が止まる）
+      clearTimeout(settle);
+      settle = setTimeout(() => { recenter(); updateScale(); }, 160);
+      return;
+    }
     recenter();
-    if (!isPC() || !mouse || isOpen()) return;
+    if (!mouse || isOpen()) return;
     const hit = document.elementFromPoint(...mouse)?.closest(".card")?.parentElement;
     setActive(hit && list.contains(hit) ? hit : null);
   });
@@ -192,6 +241,12 @@
     const card = e.target.closest(".card");
     if (!card) return;
     e.preventDefault();
+    // スマホで横のカードを押したときは、まず真ん中に寄せる
+    const it = card.parentElement;
+    if (!isPC() && it !== centerItem) {
+      list.scrollTo({ top: centerOf(it), behavior: "smooth" });
+      return;
+    }
     returnFocus = card;
     history.pushState({ detail: true }, "", "#" + workId(Number(card.dataset.index)));
     render();
@@ -214,8 +269,11 @@
 
   const applyMode = () => {
     if (!isPC()) setActive(null);
+    else clearMobile();
     start();
+    updateScale();
   };
+  addEventListener("resize", () => { if (!isPC()) { const c = centerItem; if (c) list.scrollTop = centerOf(c); updateScale(); } });
   matchMedia("(min-width: 768px)").addEventListener("change", applyMode);
   applyMode();
   render(); // URLに #work-05 などが付いていれば、その作品ページを開く
